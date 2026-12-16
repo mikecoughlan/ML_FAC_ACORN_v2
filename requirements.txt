@@ -1,0 +1,19 @@
+# ACORN v2 -- Python packages needed to run the models (Python 3.10 or newer).
+#
+#   python -m venv acorn-env
+#   source acorn-env/bin/activate          (Windows: acorn-env\Scripts\activate)
+#   pip install -r requirements.txt
+#
+# torch: the default pip wheel runs on the CPU (and on Apple-silicon GPUs with --device mps). For an NVIDIA GPU,
+# install the CUDA build first, following https://pytorch.org/get-started/locally/, then the rest of this file.
+
+numpy>=1.24
+pandas>=2.0
+pyarrow>=12.0        # reads the .feather driver files
+torch>=2.1
+
+tqdm>=4.60           # progress bars
+
+# plots and videos (run_acorn.py --plot / --video, plotting.py, examples/)
+matplotlib>=3.7
+imageio-ffmpeg>=0.4  # supplies ffmpeg for .mp4 videos (without it, videos are written as .gif)

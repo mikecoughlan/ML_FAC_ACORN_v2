@@ -1,0 +1,43 @@
+{
+	"_comment": [
+		"Settings for running the ACORN v2 field-aligned current models. Paths are relative to this file.",
+		"You should not need to change anything here except, perhaps, 'data_files' if you keep the driver files elsewhere.",
+		"The window settings and input lists must stay exactly as they are: the models were trained with them."
+	],
+
+	"data_files": {
+		"omni": "data/omni_1min.feather",
+		"supermag": "data/supermag_indices_1min.feather",
+		"f107": "data/f107_fluxtable.txt"
+	},
+
+	"window": {
+		"time_history_minutes": 360,
+		"recent_history_minutes": 60,
+		"block_minutes": 5,
+		"interpolation_limit_minutes": 10
+	},
+
+	"grid": {
+		"mlat_deg": "89, 88, ..., 40 (row 0 = 89 deg; AACGM-v2 magnetic latitude, northern hemisphere)",
+		"mlt_hours": "0, 1, ..., 23 (column m = MLT m)",
+		"units": "uA/m^2, radial current density, positive upward (out of the ionosphere), as AMPERE j_r"
+	},
+
+	"models": {
+		"sci": {
+			"description": "ACORN Sci v2: solar wind, IMF, F10.7, season, SuperMAG SML/SMU and SYM-H/ASY-H. Best skill; needs ground-based indices, so for science / reanalysis use.",
+			"folder": "models/sci",
+			"input_params": ["Vx", "BX_GSE", "BY_GSM", "BZ_GSM", "proton_density", "sin_month", "cos_month", "F107", "SML", "SMU", "SYM_H", "ASY_H"],
+			"training_seeds": [4, 8, 26],
+			"members_per_seed": 8
+		},
+		"op": {
+			"description": "ACORN Op v2: solar wind, IMF, F10.7 and season only (no ground-based indices), for operational / real-time use.",
+			"folder": "models/op",
+			"input_params": ["Vx", "BX_GSE", "BY_GSM", "BZ_GSM", "proton_density", "sin_month", "cos_month", "F107"],
+			"training_seeds": [4, 8, 26],
+			"members_per_seed": 8
+		}
+	}
+}
