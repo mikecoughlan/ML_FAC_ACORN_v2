@@ -17,3 +17,10 @@ tqdm>=4.60           # progress bars
 # plots and videos (run_acorn.py --plot / --video, plotting.py, examples/)
 matplotlib>=3.7
 imageio-ffmpeg>=0.4  # supplies ffmpeg for .mp4 videos (without it, videos are written as .gif)
+
+# downloading the input parameters instead of using data/ (source='api', downloads.py)
+cdflib>=1.0          # reads the OMNI CDF files from NASA SPDF
+supermag-api>=0.0.6  # the SuperMAG web service (Sci model; needs a registered SuperMAG user name)
+
+# SHAP explanations (explain.py, acorn_realtime.ipynb)
+shap>=0.44

@@ -11,6 +11,24 @@
 		"f107": "data/f107_fluxtable.txt"
 	},
 
+	"downloads": {
+		"_comment": "Archives for predictions without the data files (source='api'; downloads.py). supermag_user: a registered SuperMAG user name, or leave it out and set the SUPERMAG_USER environment variable.",
+		"omni_url": "https://spdf.gsfc.nasa.gov/pub/data/omni/omni_cdaweb/hro2_1min",
+		"f107_url": "https://www.spaceweather.gc.ca/solar_flux_data/daily_flux_values/fluxtable.txt",
+		"cache_folder": "~/.cache/acorn_v2/downloads",
+		"supermag_request_days": 3
+	},
+
+	"realtime": {
+		"_comment": "Live data for the Op model (realtime.py, run_realtime.py). The store keeps the live solar wind between runs; '~' is the home folder.",
+		"propagated_solar_wind_url": "https://services.swpc.noaa.gov/products/geospace/propagated-solar-wind.json",
+		"f107_swpc_url": "https://services.swpc.noaa.gov/products/10cm-flux-30-day.json",
+		"f107_drao_url": "https://www.spaceweather.gc.ca/solar_flux_data/daily_flux_values/fluxtable.txt",
+		"f107_source": "swpc",
+		"store_file": "~/.cache/acorn_v2/sw_propagated_store.feather",
+		"store_days": 7
+	},
+
 	"window": {
 		"time_history_minutes": 360,
 		"recent_history_minutes": 60,

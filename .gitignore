@@ -1,0 +1,22 @@
+# Tests and their reference data (kept locally, not uploaded)
+tests/
+
+# Data files too large for GitHub (over its 50 MB warning size; OMNI is over the 100 MB limit). The downloads in
+# downloads.py (source='api') replace them; keep local copies in data/ to run from the files.
+data/omni_1min.feather
+data/supermag_indices_1min.feather
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Mac folder settings
+.DS_Store
+
+# Outputs the scripts and the notebook write by default
+realtime_output/
+notebook_output/
+examples/example_storm.npz
+examples/example_maps.png
