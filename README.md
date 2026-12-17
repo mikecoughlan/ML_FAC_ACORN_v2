@@ -629,7 +629,7 @@ python examples/example_usage.py
 ```
 
 `acorn_realtime.ipynb` runs either model and explains the latest prediction with SHAP:
-- **Op in real time** (`MODEL = 'op'`, `WHEN = None`): live NOAA SWPC data, refreshing every few minutes if wanted;
+- **Op in real time** (`MODEL = 'op'`, `WHEN = None`): live NOAA SWPC data (run it again for an update);
 - **a chosen time, Sci or Op** (`WHEN = '2023-05-06 05:00'`): input parameters downloaded (or from `data/`).
 
 It shows the maps, the integrated current, the input parameters through the window, and the SHAP figures and tables.
