@@ -13,7 +13,7 @@ Polar maps, videos and the real-time figure of ACORN predictions.
 	make_video(result, 'storm.mp4', fps=10)           # an animation through the times (.mp4 or .gif)
 
 Each frame shows the ensemble mean (red = upward current, blue = downward) and the ensemble spread on polar maps: the pole
-in the centre, 50 deg MLAT at the edge, noon at the top, midnight at the bottom and dawn (06 MLT) on the right. All frames
+in the centre, 40 deg MLAT (the edge of the grid) at the edge, noon at the top, midnight at the bottom and dawn (06 MLT) on the right. All frames
 of one call share the same colour scales, so they can be compared with each other.
 
 This module leaves the matplotlib backend alone, so figures show inline in a notebook. The command-line scripts choose the
@@ -39,7 +39,7 @@ try:
 except ImportError:																	# progress bars are optional
 	tqdm = None
 
-LOWEST_MLAT_SHOWN = 50																# edge of the polar plots, deg MLAT
+LOWEST_MLAT_SHOWN = 40																# edge of the polar plots, deg MLAT (the whole grid)
 
 
 # =====================================================================================================================
