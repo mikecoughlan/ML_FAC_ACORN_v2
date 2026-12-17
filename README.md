@@ -481,7 +481,7 @@ limits.
 
 Polar maps (mean and spread side by side) and videos, used by `--plot` and `--video`. Every map in one call shares
 the same colour scales.
-- **Layout:** noon is at the top, midnight at the bottom and dawn on the right, covering 50–90° MLAT.
+- **Layout:** noon is at the top, midnight at the bottom and dawn on the right, covering the whole grid, 40–90° MLAT.
 - **Colours:** red is upward current, blue downward.
 
 | Function | Description |

@@ -40,7 +40,7 @@ Read it with inference.load_prediction(path), or as a dict: dict(numpy.load(path
 mlat runs 89 ... 40 deg, mlt 0 ... 23 h. Positive = upward current (out of the ionosphere), as AMPERE j_r.
 |j| < 0.1 uA/m^2 is set to 0 in mean and members by default (--noise-floor 0 keeps the raw output).
 
-Plots and videos show the ensemble mean and spread on polar maps (noon at the top, dawn on the right, 50-90 deg MLAT),
+Plots and videos show the ensemble mean and spread on polar maps (noon at the top, dawn on the right, 40-90 deg MLAT),
 all on the same colour scales (see plotting.py).
 """
 
