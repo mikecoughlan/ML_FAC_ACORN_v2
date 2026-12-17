@@ -20,3 +20,6 @@ realtime_output/
 notebook_output/
 examples/example_storm.npz
 examples/example_maps.png
+
+# Private settings (e.g. SUPERMAG_USER), read by the notebook
+.env
