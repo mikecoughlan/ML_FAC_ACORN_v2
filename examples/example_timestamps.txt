@@ -1,0 +1,9 @@
+# Example timestamps file for run_acorn.py --timestamps-file (or ACORNEnsemble.predict(timestamps_file=...)).
+# One time per line, in UT, any format pandas understands. Lines starting with # are ignored.
+# These are times in the May 2023 geomagnetic storm.
+2023-05-05 12:00
+2023-05-06 02:30
+2023-05-06 04:00
+2023-05-06 05:00
+2023-05-06T08:00:00
+2023-05-06 12:00
