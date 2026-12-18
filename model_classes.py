@@ -24,14 +24,14 @@ grid (magnetic latitude 89 ... 40 deg x magnetic local time 0 ... 23 h).
 The ensemble
 ------------
 Because of the noise inputs (z, eps), every forward pass gives a different, plausible map: an ensemble member. The loss
-(losses.py) scores all members of an input together, so the members spread over the possible current patterns instead of
+(training/ensemble_loss.py) scores all members of an input together, so the members spread over the possible current patterns instead of
 all copying one blurred average.
 
 For reproducible predictions each member is given one fixed noise draw (member_noise), the same for every input time.
 Member k of a trained model is therefore a fixed function of the inputs: the same time always gives the same map,
 whatever else is in the batch, and each member changes smoothly from one time to the next.
 
-The released ensemble pools three independently trained models (training seeds 4, 8, 26) with 8 members each: 24
+The ensemble pools three independently trained models (training seeds 4, 8, 26) with 8 members each: 24
 members in total. Their mean is the forecast; their spread is its uncertainty.
 
 Grid convention: row 0 of every map is 89 deg MLAT, row 49 is 40 deg; column m is MLT m (hours).
@@ -303,8 +303,8 @@ def member_noise_seed(training_seed: int, member_seed: int = 0) -> int:
 	models never share noise draws) and for every member_seed.
 
 	Args:
-		training_seed (int): the seed the model was trained with (4, 8 or 26 for the released models)
-		member_seed (int): 0 gives the released set of members; another value gives a different, equally fixed set (default 0)
+		training_seed (int): the seed the model was trained with
+		member_seed (int): 0 gives the default set of members; another value gives a different, equally fixed set (default 0)
 
 	Returns:
 		int: the seed
@@ -349,3 +349,20 @@ def run_members(model: NoisyTEMD, windows: torch.Tensor, z: torch.Tensor, eps: t
 	eps_for_every_window = eps.to(windows.device).repeat(batch_size, 1, 1, 1)
 	maps = model(windows.repeat_interleave(n_members, 0), z_for_every_window, eps_for_every_window)
 	return maps.view(batch_size, n_members, *maps.shape[1:])
+
+
+def sample_members(model: NoisyTEMD, windows: torch.Tensor, number_of_members: int) -> torch.Tensor:
+	'''
+	Members with fresh random noise, as during training: every call draws new noise for every member of every window.
+
+	Args:
+		model (NoisyTEMD): the model
+		windows (torch.Tensor): (B, T, F) or (B, 1, T, F) network inputs
+		number_of_members (int): members per window
+
+	Returns:
+		torch.Tensor: (B, number_of_members, 50, 24)
+	'''
+	windows = windows[:, 0] if windows.dim() == 4 else windows
+	maps = model(windows.repeat_interleave(number_of_members, 0))								# z and eps drawn fresh
+	return maps.view(windows.shape[0], number_of_members, *maps.shape[1:])

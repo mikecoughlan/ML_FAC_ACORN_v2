@@ -1,11 +1,11 @@
 """
-realtime.py
-===========
+realtime_inputs.py
+==================
 
 Near-real-time input parameters for the ACORN Op model, from NOAA SWPC, and the predictions made from them.
 
-	from inference import ACORNEnsemble
-	from realtime import LiveData
+	from ensemble_prediction import ACORNEnsemble
+	from realtime_inputs import LiveData
 
 	acorn = ACORNEnsemble('op')
 	live_data = LiveData.from_config(acorn.config)             # sources, store and F10.7 choice from config.json 'realtime'
@@ -68,12 +68,12 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from data_prep import fill_short_gaps, read_f107
-from inference import ACORNEnsemble, ACORNPrediction, integrated_current
+from data_prep import SEASON_PARAMETERS, fill_short_gaps, read_f107, season_values
+from ensemble_prediction import ACORNEnsemble, ACORNPrediction, integrated_current
 
 USER_AGENT = 'acorn-v2-realtime'											# generic client name sent with every request
 SOLAR_WIND_PARAMETERS = ['Vx', 'BX_GSE', 'BY_GSM', 'BZ_GSM', 'proton_density']
-LIVE_PARAMETERS = set(SOLAR_WIND_PARAMETERS) | {'sin_month', 'cos_month', 'F107'}		# every input parameter with a live source
+LIVE_PARAMETERS = set(SOLAR_WIND_PARAMETERS) | set(SEASON_PARAMETERS) | {'F107'}		# every input parameter with a live source
 
 
 def fetch_url(url: str, timeout: int = 30) -> str:
@@ -333,9 +333,9 @@ class LiveData:
 			raise ValueError(f"No real-time source for {', '.join(without_live_source)}: only the Op model can run in real time.")
 
 		parameter_data = self.load_solar_wind()
-		month = parameter_data.index.month
-		parameter_data['sin_month'] = np.sin(month * 2 * np.pi / 12)
-		parameter_data['cos_month'] = np.cos(month * 2 * np.pi / 12)
+		for name in input_params:
+			if name in SEASON_PARAMETERS:
+				parameter_data[name] = season_values(parameter_data.index, name)
 		parameter_data['F107'] = self.load_f107(parameter_data.index)
 		parameter_data = fill_short_gaps(parameter_data[list(input_params)], limit=interpolation_limit).astype(np.float32)
 
@@ -343,16 +343,16 @@ class LiveData:
 		self._say('Missing after the gap fill: ' + (', '.join(f'{name} {fraction:.1%}' for name, fraction in missing.items() if fraction > 0) or 'none'))
 		return parameter_data
 
-	def predict_latest(self, acorn: ACORNEnsemble, hours: float = 3, freq: str = '2min', when=None, batch_size: int = 64,
+	def predict_latest(self, acorn: ACORNEnsemble, hours: float = 3, frequency_minutes: int = 2, when=None, batch_size: int = 64,
 					   noise_floor: Optional[float] = 0.1) -> LivePrediction:
 		'''
-		Predictions every `freq` over the last `hours` of live data, or over the `hours` ending at a chosen time. The members
-		are always kept, since the integrated current is worked out for each member.
+		Predictions every frequency_minutes over the last `hours` of live data, or over the `hours` ending at a chosen time (from the
+		live data if they cover it, else the data files or downloads). Same as predict_period(acorn, end_time=when, ...).
 
 		Args:
-			acorn (ACORNEnsemble): the Op ensemble
+			acorn (ACORNEnsemble): the ensemble
 			hours (float): how far back to predict before the latest (or chosen) time (default 3)
-			freq (str): spacing of the predictions, a pandas frequency (default '2min')
+			frequency_minutes (int): minutes between the predictions (default 2)
 			when (optional): a chosen time (UT) instead of the latest (default None, the latest)
 			batch_size (int): input windows run together (default 64)
 			noise_floor (float or None): as ACORNEnsemble.predict (default 0.1)
@@ -360,77 +360,135 @@ class LiveData:
 		Returns:
 			LivePrediction
 		'''
-		step = pd.Timedelta(freq)
-		if when is not None:
-			when = pd.Timestamp(when)
-			when = (when.tz_convert('UTC').tz_localize(None) if when.tz is not None else when).floor('min')
-
-		parameter_data, source = None, ''
-		try:
-			parameter_data = self.live_parameters(acorn.input_params, acorn.input_preparer.interpolation_limit)
-			source = 'NOAA SWPC propagated solar wind'
-		except Exception as error:														# noqa: BLE001
-			if when is None:
-				raise
-			print(f'Live data unavailable ({error}); using the data files in data/')
-
-		# The live data are used if they hold the whole span asked for; otherwise (a chosen time) the data files in data/
-		first_possible_time = None if parameter_data is None else parameter_data.index[0] + pd.Timedelta(minutes=acorn.time_history - 1)
-		live_data_cover_it = parameter_data is not None and (
-			when is None or (first_possible_time <= when - pd.Timedelta(hours=hours) and when <= parameter_data.index[-1]))
-
-		if live_data_cover_it:
-			last_time = parameter_data.index[-1] if when is None else when
-			first_time = max(first_possible_time, last_time - pd.Timedelta(hours=hours))
-			prediction_times = pd.date_range(last_time - ((last_time - first_time) // step) * step, last_time, freq=freq)
-			result = acorn.predict_from_parameters(parameter_data, prediction_times, keep_members=True, batch_size=batch_size,
-												   noise_floor=noise_floor, progress=self.verbose)
-			if when is not None:
-				parameter_data = parameter_data.loc[:when]
-		else:
-			self._say(f'{when} is outside the live data: using the data files in data/')
-			result = acorn.predict(start=when - pd.Timedelta(hours=hours), end=when, freq=freq, keep_members=True,
-								   batch_size=batch_size, noise_floor=noise_floor, progress=self.verbose)
-			parameter_data, source = None, 'data files (data/)'
-
-		now = None if when is not None else pd.Timestamp.now('UTC').tz_localize(None).floor('min')
-		return LivePrediction(result, integrated_current(result.members), parameter_data, now, source)
+		return predict_period(acorn, end_time=when, hours=hours, frequency_minutes=frequency_minutes, source='auto', live_data=self, batch_size=batch_size,
+							  noise_floor=noise_floor, verbose=self.verbose)
 
 
-def predict_from_source(acorn: ACORNEnsemble, end_time, hours: float = 3, freq: str = '2min', source: str = 'api',
-						batch_size: int = 64, noise_floor: Optional[float] = 0.1, verbose: bool = True) -> LivePrediction:
+def _as_utc_minute(time) -> Optional[pd.Timestamp]:
+	'''A time as a timezone-free UT timestamp in whole minutes (None stays None).'''
+	if time is None:
+		return None
+	time = pd.Timestamp(time)
+	return (time.tz_convert('UTC').tz_localize(None) if time.tz is not None else time).floor('min')
+
+
+def parameters_for_period(acorn: ACORNEnsemble, start_time, end_time, source: str = 'auto', live_data: Optional[LiveData] = None,
+						  verbose: bool = True) -> tuple:
 	'''
-	Predictions every `freq` over the `hours` ending at a chosen time, from the data files or downloaded data, returned in the
-	same form as LiveData.predict_latest (so the same figures and SHAP code work on both). Works for the Sci and the Op model.
+	The input parameters for predictions from start_time to end_time (so from 6 hours before start_time), on a continuous
+	1-minute grid, from wherever they are available.
+
+	Args:
+		acorn (ACORNEnsemble): the ensemble (its input parameters and window)
+		start_time, end_time: the first and last predicted time (UT); end_time None means the latest live data
+		source (str): 'live' (NOAA SWPC; Op model, roughly the last week), 'files' (the data files in data/), 'api' (downloaded
+			OMNI, SuperMAG and F10.7), or 'auto' (default): the live data if they cover the period, else the data files if
+			they cover it, else the downloads
+		live_data (LiveData, optional): the live sources (default: LiveData.from_config(acorn.config))
+		verbose (bool): print progress (default True)
+
+	Returns:
+		tuple: (parameter_data, source_label). parameter_data ends at end_time (nothing after it is kept).
+	'''
+	if source not in ('auto', 'live', 'files', 'api'):
+		raise ValueError(f"source must be 'auto', 'live', 'files' or 'api', not {source!r}")
+	start_time, end_time = _as_utc_minute(start_time), _as_utc_minute(end_time)
+	has_live_source = all(name in LIVE_PARAMETERS for name in acorn.input_params)
+
+	# The live data, if they can be used: the Op model, and either the latest data or a period they hold
+	if source in ('auto', 'live') and has_live_source:
+		live_data = live_data or LiveData.from_config(acorn.config, verbose=verbose)
+		try:
+			parameter_data = live_data.live_parameters(acorn.input_params, acorn.input_preparer.interpolation_limit)
+			first_possible_time = parameter_data.index[0] + pd.Timedelta(minutes=acorn.time_history - 1)
+			covers_period = (end_time is None or end_time <= parameter_data.index[-1]) and (start_time is None or start_time >= first_possible_time)
+			if covers_period:
+				return (parameter_data if end_time is None else parameter_data.loc[:end_time]), 'NOAA SWPC propagated solar wind'
+			if source == 'live':
+				raise ValueError(f'The live data cover {first_possible_time} to {parameter_data.index[-1]} only.')
+		except Exception as error:																# noqa: BLE001
+			if source == 'live' or end_time is None:
+				raise
+			if verbose:
+				print(f'Live data not usable here ({error}); trying the data files and downloads')
+	elif source == 'live':
+		raise ValueError(f'The {acorn.model_name} model has no live data source (only the Op model runs on live data).')
+	if end_time is None:
+		raise ValueError(f'The {acorn.model_name} model needs a chosen time: its input parameters are not available live.')
+
+	# The data files or the downloads, with a day of margin either side so the gap filling sees both sides of every gap
+	# (but nothing after the present)
+	read_start = start_time - pd.Timedelta(minutes=acorn.time_history - 1) - pd.Timedelta(days=1)
+	read_end = min(end_time + pd.Timedelta(days=1), pd.Timestamp.now('UTC').tz_localize(None).floor('min'))
+	if source == 'auto':
+		period_times = pd.DatetimeIndex([start_time, end_time])
+		files_cover = acorn.input_preparer.data_files_available() and not acorn._outside_coverage(period_times)
+		source = 'files' if files_cover else 'api'
+	parameter_data = acorn.input_preparer.load_parameters(read_start, read_end, source=source)
+	source_label = 'downloaded OMNI, SuperMAG and F10.7' if source == 'api' else 'data files (data/)'
+	return parameter_data.loc[:end_time], source_label
+
+
+def prediction_times(start_time, end_time, frequency_minutes: int = 2) -> pd.DatetimeIndex:
+	'''
+	The times from start_time to end_time every frequency_minutes, counted back from end_time (so end_time is always included).
+
+	Args:
+		start_time, end_time: the first and last time
+		frequency_minutes (int): minutes between the times (default 2)
+
+	Returns:
+		pd.DatetimeIndex
+	'''
+	start_time, end_time, step = _as_utc_minute(start_time), _as_utc_minute(end_time), pd.Timedelta(minutes=frequency_minutes)
+	return pd.date_range(end_time - ((end_time - start_time) // step) * step, end_time, freq=step)
+
+
+def predict_period(acorn: ACORNEnsemble, start_time=None, end_time=None, hours: float = 3, frequency_minutes: int = 2, source: str = 'auto',
+				   live_data: Optional[LiveData] = None, batch_size: int = 64, noise_floor: Optional[float] = 0.1,
+				   verbose: bool = True) -> LivePrediction:
+	'''
+	Predictions every frequency_minutes over a period, from live data, the data files or downloads: the latest live data, the `hours`
+	before a chosen time, or a chosen range. Works for the Sci model too, wherever its input parameters exist (not live).
 
 	Args:
 		acorn (ACORNEnsemble): the ensemble
-		end_time: the last predicted time (UT)
-		hours (float): how far back to predict before end_time (default 3)
-		freq (str): spacing of the predictions, a pandas frequency (default '2min')
-		source (str): 'api' (OMNI, SuperMAG and F10.7 downloaded; see downloads.py) or 'files' (the data files in data/)
-			(default 'api')
+		start_time (optional): the first predicted time (UT) (default: `hours` before end_time)
+		end_time (optional): the last predicted time (UT) (default None: the latest live data)
+		hours (float): how far back to predict before end_time when start_time is not given (default 3)
+		frequency_minutes (int): minutes between the predictions (default 2, AMPERE's cadence)
+		source (str): 'auto' (default), 'live', 'files' or 'api' (see parameters_for_period)
+		live_data (LiveData, optional): the live sources (default: LiveData.from_config(acorn.config))
 		batch_size (int): input windows run together (default 64)
 		noise_floor (float or None): as ACORNEnsemble.predict (default 0.1)
 		verbose (bool): print progress (default True)
 
 	Returns:
-		LivePrediction, with now = None
+		LivePrediction. now is the wall-clock time for a run on the latest live data, None for a chosen time or range.
 	'''
-	end_time = pd.Timestamp(end_time)
-	end_time = (end_time.tz_convert('UTC').tz_localize(None) if end_time.tz is not None else end_time).floor('min')
-	step = pd.Timedelta(freq)
-	first_time = end_time - (pd.Timedelta(hours=hours) // step) * step
-	prediction_times = pd.date_range(first_time, end_time, freq=freq)
+	requested_end, requested_start = _as_utc_minute(end_time), _as_utc_minute(start_time)
+	parameter_start = requested_start if requested_start is not None else (
+		requested_end - pd.Timedelta(hours=hours) if requested_end is not None else None)
+	parameter_data, source_label = parameters_for_period(acorn, parameter_start, requested_end, source, live_data, verbose)
 
-	# A day of margin either side, so the gap filling sees both sides of every gap (but nothing after the present)
-	read_start = first_time - pd.Timedelta(minutes=acorn.time_history - 1) - pd.Timedelta(days=1)
-	read_end = min(end_time + pd.Timedelta(days=1), pd.Timestamp.now('UTC').tz_localize(None).floor('min'))
-	parameter_data = acorn.input_preparer.load_parameters(read_start, read_end, source=source)
-	result = acorn.predict_from_parameters(parameter_data, prediction_times, keep_members=True, batch_size=batch_size,
+	last_time = requested_end if requested_end is not None else parameter_data.index[-1]
+	first_possible_time = parameter_data.index[0] + pd.Timedelta(minutes=acorn.time_history - 1)
+	first_time = requested_start if requested_start is not None else max(first_possible_time, last_time - pd.Timedelta(hours=hours))
+	times = prediction_times(first_time, last_time, frequency_minutes)
+	result = acorn.predict_from_parameters(parameter_data, times, keep_members=True, batch_size=batch_size,
 										   noise_floor=noise_floor, progress=verbose)
-	source_label = 'downloaded OMNI, SuperMAG and F10.7' if source == 'api' else 'data files (data/)'
-	return LivePrediction(result, integrated_current(result.members), parameter_data.loc[:end_time], None, source_label)
+	now = pd.Timestamp.now('UTC').tz_localize(None).floor('min') if requested_end is None else None
+	return LivePrediction(result, integrated_current(result.members), parameter_data, now, source_label)
+
+
+def predict_from_source(acorn: ACORNEnsemble, end_time, hours: float = 3, frequency_minutes: int = 2, source: str = 'api',
+						batch_size: int = 64, noise_floor: Optional[float] = 0.1, verbose: bool = True) -> LivePrediction:
+	'''
+	Predictions every frequency_minutes over the `hours` ending at a chosen time, from the data files or downloads. Same as
+	predict_period(acorn, end_time=end_time, hours=hours, frequency_minutes=frequency_minutes, source=source).
+	'''
+	return predict_period(acorn, end_time=end_time, hours=hours, frequency_minutes=frequency_minutes, source=source, batch_size=batch_size,
+						  noise_floor=noise_floor, verbose=verbose)
 
 
 def summary(live: LivePrediction) -> str:

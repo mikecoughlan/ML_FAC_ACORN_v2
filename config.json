@@ -12,7 +12,7 @@
 	},
 
 	"downloads": {
-		"_comment": "Archives for predictions without the data files (source='api'; downloads.py). supermag_user: a registered SuperMAG user name, or leave it out and set the SUPERMAG_USER environment variable.",
+		"_comment": "Archives for predictions without the data files (source='api'; data_downloads.py). supermag_user: a registered SuperMAG user name, or leave it out and set the SUPERMAG_USER environment variable.",
 		"omni_url": "https://spdf.gsfc.nasa.gov/pub/data/omni/omni_cdaweb/hro2_1min",
 		"f107_url": "https://www.spaceweather.gc.ca/solar_flux_data/daily_flux_values/fluxtable.txt",
 		"cache_folder": "~/.cache/acorn_v2/downloads",
@@ -20,13 +20,73 @@
 	},
 
 	"realtime": {
-		"_comment": "Live data for the Op model (realtime.py, run_realtime.py). The store keeps the live solar wind between runs; '~' is the home folder.",
+		"_comment": "Live data for the Op model (realtime_inputs.py, run_realtime.py). The store keeps the live solar wind between runs; '~' is the home folder.",
 		"propagated_solar_wind_url": "https://services.swpc.noaa.gov/products/geospace/propagated-solar-wind.json",
 		"f107_swpc_url": "https://services.swpc.noaa.gov/products/10cm-flux-30-day.json",
 		"f107_drao_url": "https://www.spaceweather.gc.ca/solar_flux_data/daily_flux_values/fluxtable.txt",
 		"f107_source": "swpc",
 		"store_file": "~/.cache/acorn_v2/sw_propagated_store.feather",
 		"store_days": 7
+	},
+
+	"training": {
+		"_comment": [
+			"Training settings (training/ and data_prep.TrainingData); the values are the ACORN v2 defaults. ampere_stores: AMPERE stores (training/ampere_archive.py),",
+			"paths relative to this file; every map in them is used. parameter_files: the input-parameter files for training",
+			"(training/prepare_parameters.py writes them); if a file is missing, the one in data_files is used. last_input_time: the end of the",
+			"input-parameter record. random_seed: the seed of the month split (and of the SHAP background windows); change it for another split.",
+			"test_months: months always in the test set (add a month here to keep it out of training); the other months from first_month to",
+			"last_month are split at random, test_fraction of them to test, then validation_fraction of the rest to validation. test_storms: the storms of the evaluation figures."
+		],
+		"ampere_stores": ["training_data/ampere/store_2019_2024", "training_data/ampere/store_2025"],
+		"parameter_files": {
+			"omni": "training_data/parameters/omni_1min.feather",
+			"supermag": "training_data/parameters/supermag_indices_1min.feather",
+			"f107": "training_data/parameters/f107_fluxtable.txt",
+			"polar_cap": "training_data/parameters/polar_cap_indices_1min.feather"
+		},
+		"output_folder": "training_data/runs",
+		"first_month": "2019-01",
+		"last_month": "2025-12",
+		"last_input_time": "2025-07-13 23:59",
+		"random_seed": 42,
+		"test_fraction": 0.1,
+		"validation_fraction": 0.2,
+		"test_months": ["2023-01", "2023-05", "2024-05"],
+		"test_storms": ["2023-01-04 09:00", "2023-05-06 05:00", "2024-05-10 18:00"],
+		"seeds": [4, 8, 26],
+		"epochs": 50,
+		"chunks_per_pass": 10,
+		"batch_size": 64,
+		"learning_rate": 0.0001,
+		"early_stop_patience": 6,
+		"learning_rate_patience": 3,
+		"learning_rate_factor": 0.5,
+		"training_members": 4,
+		"evaluation_members": 8,
+		"threshold_map_stride": 10,
+		"loss": {
+			"strong_current_percentile": 95,
+			"lambda_crps": 0.771,
+			"lambda_energy_score": 4.0,
+			"lambda_amse_amplitude": 17.0,
+			"lambda_amse_decorrelation": 3.0,
+			"amse_sectors": 12,
+			"obs_ramp_start": 19.0,
+			"obs_ramp_slope": 26.7
+		},
+		"network": {
+			"d_latent": 256,
+			"enc_channels": 96,
+			"dilations": [1, 2, 4, 8, 16, 32],
+			"seed_channels": 64,
+			"dec_channels": [64, 32],
+			"seed_hw": [13, 6],
+			"out_hw": [50, 24],
+			"dropout": 0.1,
+			"n_latent": 16,
+			"n_spatial": 4
+		}
 	},
 
 	"window": {
@@ -48,14 +108,16 @@
 			"folder": "models/sci",
 			"input_params": ["Vx", "BX_GSE", "BY_GSM", "BZ_GSM", "proton_density", "sin_month", "cos_month", "F107", "SML", "SMU", "SYM_H", "ASY_H"],
 			"training_seeds": [4, 8, 26],
-			"members_per_seed": 8
+			"members_per_seed": 8,
+			"time_before_t_channel": true
 		},
 		"op": {
 			"description": "ACORN Op v2: solar wind, IMF, F10.7 and season only (no ground-based indices), for operational / real-time use.",
 			"folder": "models/op",
 			"input_params": ["Vx", "BX_GSE", "BY_GSM", "BZ_GSM", "proton_density", "sin_month", "cos_month", "F107"],
 			"training_seeds": [4, 8, 26],
-			"members_per_seed": 8
+			"members_per_seed": 8,
+			"time_before_t_channel": true
 		}
 	}
 }

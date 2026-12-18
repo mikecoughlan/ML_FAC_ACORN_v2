@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))			# so the package modules import from examples/
-from inference import ACORNEnsemble  # noqa: E402
+from ensemble_prediction import ACORNEnsemble  # noqa: E402
 from plotting import polar_panel  # noqa: E402
 
 # Load the 24-member Sci ensemble (3 trained models x 8 members)
@@ -29,7 +29,7 @@ print(f'strongest current in the ensemble mean: {np.abs(result.mean[0]).max():.2
 	  f'largest spread: {result.std[0].max():.2f} uA/m^2; input window missing: {result.missing_fraction[0]:.0%}')
 
 # A range: every 10 minutes for 6 hours, saved to a numpy file
-storm = acorn.predict(start='2023-05-06 00:00', end='2023-05-06 06:00', freq='10min')
+storm = acorn.predict(start='2023-05-06 00:00', end='2023-05-06 06:00', frequency_minutes=10)
 saved_path = storm.save('example_storm.npz')
 print(f'saved {len(storm)} maps to {saved_path}')
 
