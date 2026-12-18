@@ -1,17 +1,17 @@
 """
-inference.py
-============
+ensemble_prediction.py
+======================
 
 Runs the ACORN v2 ensemble (3 trained models x 8 members = 24 members) for any set of times.
 
 Quick start
 -----------
-	from inference import ACORNEnsemble
+	from ensemble_prediction import ACORNEnsemble
 
 	acorn = ACORNEnsemble('sci')                                                  # or 'op' (no ground-based indices)
 	result = acorn.predict(times='2023-05-06 05:00')                              # one time
-	result = acorn.predict(start='2023-05-06', end='2023-05-07', freq='10min')    # a range
-	result = acorn.predict(date='2023-05-06', freq='2min')                        # a whole day
+	result = acorn.predict(start='2023-05-06', end='2023-05-07', frequency_minutes=10)    # a range
+	result = acorn.predict(date='2023-05-06')                                     # a whole day, every 2 minutes
 	result = acorn.predict(timestamps_file='my_times.txt')                        # times listed in a file
 
 	result.mean          # (n_times, 50, 24) ensemble-mean current density, uA/m^2 (the forecast)
@@ -22,7 +22,7 @@ Quick start
 
 or from the command line: python run_acorn.py --help
 
-For live data (the Op model in real time) see realtime.py and run_realtime.py. They build the input parameters
+For live data (the Op model in real time) see realtime_inputs.py and run_realtime.py. They build the input parameters
 themselves and pass them to ACORNEnsemble.predict_from_parameters(), which uses the same windows, scaling and members as
 predict().
 
@@ -188,7 +188,7 @@ class ACORNEnsemble:
 		model (str): 'sci' (needs SuperMAG and SYM-H/ASY-H; the more skilful) or 'op' (solar wind, IMF and F10.7 only)
 			(default 'sci')
 		device (str, optional): 'cpu', 'cuda' or 'mps' (default CUDA if available, else CPU)
-		member_seed (int): 0 gives the released set of 24 members; any other integer gives a different, equally fixed set
+		member_seed (int): 0 gives the default set of 24 members; any other integer gives a different, equally fixed set
 			(default 0)
 		config_path (str or Path, optional): config.json (default the one next to this file)
 		verbose (bool): print a line describing the loaded ensemble (default True)
@@ -244,17 +244,17 @@ class ACORNEnsemble:
 	# -----------------------------------------------------------------------------------------------------------------
 
 	@staticmethod
-	def resolve_times(times=None, start=None, end=None, freq: str = '2min', date=None, timestamps_file=None) -> pd.DatetimeIndex:
+	def resolve_times(times=None, start=None, end=None, frequency_minutes: int = 2, date=None, timestamps_file=None) -> pd.DatetimeIndex:
 		'''
 		The requested times as a sorted DatetimeIndex. Give the times in exactly one way.
 
 		Args:
 			times: one time or a list of times (strings, datetimes, pd.Timestamp)
-			start, end: every `freq` from start to end, both included
-			date: every `freq` through one UT day
+			start, end: every frequency_minutes from start to end, both included
+			date: every frequency_minutes through one UT day
 			timestamps_file (str or Path): a text/CSV file with one time per line (first column; lines starting with # are
 				ignored)
-			freq (str): spacing for start/end and date, a pandas frequency such as '2min' or '1h' (default '2min')
+			frequency_minutes (int): minutes between the times for start/end and date (default 2, AMPERE's cadence)
 
 		Returns:
 			pd.DatetimeIndex: the times in UT, whole minutes only (the input parameters are 1-minute values)
@@ -266,13 +266,13 @@ class ACORNEnsemble:
 			requested = pd.DatetimeIndex(pd.to_datetime([times] if isinstance(times, (str, pd.Timestamp)) else list(times)))
 		elif date is not None:
 			day = pd.Timestamp(date).normalize()
-			requested = pd.date_range(day, day + pd.Timedelta(days=1) - pd.Timedelta(minutes=1), freq=freq)
+			requested = pd.date_range(day, day + pd.Timedelta(days=1) - pd.Timedelta(minutes=1), freq=pd.Timedelta(minutes=frequency_minutes))
 		elif timestamps_file is not None:
 			requested = read_timestamps_file(timestamps_file)
 		else:
 			if start is None or end is None:
 				raise ValueError('start and end must be given together.')
-			requested = pd.date_range(pd.Timestamp(start), pd.Timestamp(end), freq=freq)
+			requested = pd.date_range(pd.Timestamp(start), pd.Timestamp(end), freq=pd.Timedelta(minutes=frequency_minutes))
 		requested = requested.tz_convert('UTC').tz_localize(None) if requested.tz is not None else requested
 		if (requested != requested.floor('min')).any():
 			raise ValueError('Times must be whole minutes (the input parameters are 1-minute values).')
@@ -304,14 +304,14 @@ class ACORNEnsemble:
 	# Prediction
 	# -----------------------------------------------------------------------------------------------------------------
 
-	def predict(self, times=None, start=None, end=None, freq: str = '2min', date=None, timestamps_file=None,
+	def predict(self, times=None, start=None, end=None, frequency_minutes: int = 2, date=None, timestamps_file=None,
 				keep_members: bool = True, batch_size: int = 64, noise_floor: Optional[float] = NOISE_FLOOR,
 				progress: bool = True, source: str = 'auto') -> ACORNPrediction:
 		'''
 		Predicts the current-density maps at the requested times, from the data files in data/ or downloaded data.
 
 		Args:
-			times, start, end, freq, date, timestamps_file: the times, given in exactly one way (see resolve_times)
+			times, start, end, frequency_minutes, date, timestamps_file: the times, given in exactly one way (see resolve_times)
 			keep_members (bool): keep all 24 member maps, 24 x 4.8 kB per time; turn off for very long runs (default True)
 			batch_size (int): input windows run together, each with all 24 members; lower it if memory runs out (default 64)
 			noise_floor (float or None): |j| below this (uA/m^2) is set to 0 in the mean and the members (default 0.1,
@@ -319,14 +319,14 @@ class ACORNEnsemble:
 				then floored; the spread always uses the unfloored members.
 			progress (bool): show a progress bar (needs tqdm) and status messages (default True)
 			source (str): 'files' (the data files in data/), 'api' (downloaded: OMNI from SPDF, SuperMAG from its web
-				service, F10.7 from DRAO; see downloads.py), or 'auto': the files if they are present and cover every
+				service, F10.7 from DRAO; see data_downloads.py), or 'auto': the files if they are present and cover every
 				requested time, else the downloads (default 'auto')
 
 		Returns:
 			ACORNPrediction. A time whose 6-hour window falls outside the data is skipped and listed in .skipped. A
 				ValueError is raised only if no requested time can be predicted.
 		'''
-		requested_times = self.resolve_times(times, start, end, freq, date, timestamps_file)
+		requested_times = self.resolve_times(times, start, end, frequency_minutes, date, timestamps_file)
 		if source == 'auto':
 			use_files = self.input_preparer.data_files_available() and not self._outside_coverage(requested_times)
 			source = 'files' if use_files else 'api'
@@ -372,12 +372,12 @@ class ACORNEnsemble:
 	def predict_from_parameters(self, parameter_data: pd.DataFrame, times=None, keep_members: bool = True, batch_size: int = 64,
 								noise_floor: Optional[float] = NOISE_FLOOR, progress: bool = True) -> ACORNPrediction:
 		'''
-		Predicts from input parameters you supply (e.g. live data, see realtime.py) instead of the files in data/.
+		Predicts from input parameters you supply (e.g. live data, see realtime_inputs.py) instead of the files in data/.
 
 		Args:
 			parameter_data (pd.DataFrame): on a continuous 1-minute grid (every minute present, NaN where missing), with the
 				model's input_params as columns and gaps of up to 10 minutes already filled (data_prep.fill_short_gaps).
-				InputPreparer.load_parameters and realtime.live_parameters return exactly this.
+				InputPreparer.load_parameters and realtime_inputs.live_parameters return exactly this.
 			times: the times to predict (anything resolve_times accepts as `times`). Default: every minute of parameter_data
 				that has 6 hours of data before it. A time without 6 hours of grid before it is skipped (see .skipped).
 			keep_members, batch_size, noise_floor, progress: as predict()
