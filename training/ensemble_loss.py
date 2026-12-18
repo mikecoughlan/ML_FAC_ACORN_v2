@@ -1,6 +1,6 @@
 """
-losses.py
-=========
+ensemble_loss.py
+================
 
 The training loss of the ACORN v2 ensembles. Running the trained models does not need it.
 
@@ -11,7 +11,7 @@ The loss scores all M members of each input together, members (B, M, 50, 24) aga
 	     + lambda_amp  * AMSE amplitude term                    each member against AMPERE, per 2-hour MLT sector
 	     + lambda_dec  * AMSE decorrelation term                each member against AMPERE, per 2-hour MLT sector
 
-The released models used lambda_CRPS = 0.771, lambda_ES = 4.0, lambda_amp = 17.0 and lambda_dec = 3.0 (the defaults below).
+The default weights are lambda_CRPS = 0.771, lambda_ES = 4.0, lambda_amp = 17.0 and lambda_dec = 3.0.
 
 Term by term
 ------------

@@ -6,7 +6,7 @@ ACORN predicts maps of the high-latitude field-aligned (Birkeland) currents in t
 wind, the interplanetary magnetic field (IMF) and geomagnetic indices. It is trained on AMPERE observations
 (2019–2024), so each prediction is the AMPERE map you would expect at that time.
 
-This folder contains everything needed to run the released **24-member ensemble**:
+This folder contains everything needed to run the **24-member ensemble**:
 - the trained weights (three independently trained models × 8 members each);
 - the input preparation;
 - the input data from 2009 onward.
@@ -15,17 +15,16 @@ This folder contains everything needed to run the released **24-member ensemble*
 
 | Path | What it is |
 |---|---|
-| `downloads.py` | Downloads OMNI, SuperMAG and F10.7 from the public archives, for times or places without the files in `data/` |
-| `explain.py` | SHAP explanations of a prediction |
+| `data_downloads.py` | Downloads OMNI, SuperMAG and F10.7 from the public archives, for times or places without the files in `data/` |
+| `shap_explain.py` | SHAP explanations of a prediction |
 | `acorn_realtime.ipynb` | Notebook: live Op, or a chosen time for either model, with SHAP |
 | `run_realtime.py` | The Op model on live NOAA SWPC data (real time; see the README) |
-| `realtime.py` | Live input parameters (SWPC propagated solar wind and F10.7), the local store and the predictions (`LiveData`) |
+| `realtime_inputs.py` | Live input parameters (SWPC propagated solar wind and F10.7), the local store and the predictions (`LiveData`) |
 | `run_acorn.py` | **Start here.** Command-line tool: predict for times, ranges, days or a file of timestamps and save to a numpy .npz file |
-| `inference.py` | The Python interface (`ACORNEnsemble`), used by `run_acorn.py` |
+| `ensemble_prediction.py` | The Python interface (`ACORNEnsemble`), used by `run_acorn.py` |
 | `plotting.py` | Polar maps (`--plot`) and videos (`--video`) of the predictions |
 | `data_prep.py` | Turns the input parameters into the 6-hour input windows the models read (used for training and prediction) |
 | `model_classes.py` | The network (NoisyTEMD) and the fixed member noise that makes the ensemble reproducible |
-| `losses.py` | The training loss (for reference / retraining; not needed to run the models) |
 | `config.json` | File locations, window settings and the two model definitions |
 | `models/sci/`, `models/op/` | Weights of the three trained models (`seed4.pt`, `seed8.pt`, `seed26.pt`) and the input scaler (`scaler.json`) |
 | `data/` | Input data: OMNI (`omni_1min.feather`), SuperMAG (`supermag_indices_1min.feather`), F10.7 (`f107_fluxtable.txt`), and `coverage.json` |
@@ -58,7 +57,7 @@ python run_acorn.py --time "2023-05-06 05:00" --output may6.npz
 python run_acorn.py --time "2023-05-06 05:00" "2023-05-06 12:00" --output two_times.npz
 
 # a range, every 10 minutes (start and end included)
-python run_acorn.py --start "2023-05-05 00:00" --end "2023-05-09 00:00" --freq 10min --output storm.npz
+python run_acorn.py --start "2023-05-05 00:00" --end "2023-05-09 00:00" --freq 10 --output storm.npz
 
 # a whole UT day at AMPERE's 2-minute cadence
 python run_acorn.py --date 2023-05-06 --output may6_day.npz
@@ -70,8 +69,7 @@ python run_acorn.py --timestamps-file examples/example_timestamps.txt --save-mem
 Further options:
 
 - `--model op` uses the operational model instead of the default `sci` (see below).
-- `--noise-floor` sets |j| below it to zero in the mean and members. The default is 0.1 µA/m², as in our published
-  evaluation; `--noise-floor 0` keeps the raw network output.
+- `--noise-floor` sets |j| below it to zero in the mean and members. The default is 0.1 µA/m² (AMPERE's noise level); `--noise-floor 0` keeps the raw network output.
 - `--device cuda` (or `mps`) chooses where the network runs.
 
 Run `python run_acorn.py --help` for the full list.
@@ -79,11 +77,11 @@ Run `python run_acorn.py --help` for the full list.
 ### From Python
 
 ```python
-from inference import ACORNEnsemble
+from ensemble_prediction import ACORNEnsemble
 
 acorn = ACORNEnsemble('sci')                                          # or 'op'
 result = acorn.predict(times='2023-05-06 05:00')                      # one time
-result = acorn.predict(start='2023-05-06', end='2023-05-07', freq='10min')
+result = acorn.predict(start='2023-05-06', end='2023-05-07', frequency_minutes=10)
 result = acorn.predict(date='2023-05-06')                             # every 2 minutes through the day
 result = acorn.predict(timestamps_file='examples/example_timestamps.txt')
 
@@ -93,7 +91,7 @@ result.std              # (n_times, 50, 24) ensemble spread, µA/m² -- its unce
 result.members          # (n_times, 24, 50, 24) the individual members
 result.missing_fraction # (n_times,) how much of each input window had missing data
 result.skipped          # {time: reason} for requested times that could not be predicted
-result.save('out.npz')  # read back with inference.load_prediction('out.npz')
+result.save('out.npz')  # read back with ensemble_prediction.load_prediction('out.npz')
 ```
 
 `examples/example_usage.py` runs through this and plots the mean, spread and two members on polar maps.
@@ -156,7 +154,7 @@ For each requested time t:
    different member; each member always uses the same fixed noise, so the results are reproducible. 3 networks × 8
    members give the 24 members, and their mean and spread are returned with them.
 
-The models were trained with a probabilistic loss (`losses.py`) on AMPERE 2-minute maps (10-minute fits) from
+The models were trained with a probabilistic loss (`training/ensemble_loss.py`) on AMPERE 2-minute maps (10-minute fits) from
 2019–2024. The test months were held out from training, including the January 2023, May 2023 and May 2024 storms.
 
 ## Limits and caveats
@@ -187,7 +185,7 @@ The data files are plain 1-minute tables. To predict outside the shipped period,
 - **`data/f107_fluxtable.txt`.** The DRAO table, from
   https://www.spaceweather.gc.ca/solar_flux_data/daily_flux_values/fluxtable.txt.
 
-Then update the first and last times in `data/coverage.json` to match. Without that update, `inference.py` treats the
+Then update the first and last times in `data/coverage.json` to match. Without that update, `ensemble_prediction.py` treats the
 old end date as the limit and skips any newer times.
 
 ## Data acknowledgements

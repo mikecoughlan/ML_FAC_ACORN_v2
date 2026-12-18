@@ -1,11 +1,11 @@
 """
-downloads.py
-============
+data_downloads.py
+=================
 
-Downloads the input parameters from public archives, so predictions (and training sets) do not need the data files in
+Downloads the input parameters from public archives, so predictions do not need the data files in
 data/. The downloaded files are kept in a cache folder (default ~/.cache/acorn_v2/downloads) and reused.
 
-	from downloads import DataDownloader
+	from data_downloads import DataDownloader
 
 	downloader = DataDownloader.from_config(config)                                   # config.json 'downloads' section
 	omni = downloader.omni(['Vx', 'BZ_GSM', 'SYM_H'], '2023-05-05', '2023-05-07')      # 1-minute OMNI, NaN where missing
@@ -18,10 +18,8 @@ The sources
 -----------
 OMNI         NASA SPDF, the 1-minute high-resolution OMNI product hro2_1min, one CDF file per month:
              https://spdf.gsfc.nasa.gov/pub/data/omni/omni_cdaweb/hro2_1min/<year>/omni_hro2_1min_<yyyymm>01_v<nn>.cdf
-             Vx, BX_GSE, BY_GSM, BZ_GSM, proton_density, SYM_H, ASY_H. This is the product the models were trained on (the
-             data files in data/ are identical to it); hro_1min, the other 1-minute product, differs. OMNI is published
-             weeks after the measurements. A month's file is downloaded again when SPDF lists a newer version of it.
-             Read with the cdflib package. Fill values (9999.99, 99999.9, ...) become NaN.
+             Vx, BX_GSE, BY_GSM, BZ_GSM, proton_density, SYM_H, ASY_H.  A month's file is downloaded again when SPDF
+			 lists a newer version of it. Read with the cdflib package. Fill values (9999.99, 99999.9, ...) become NaN.
 SuperMAG     the SuperMAG web service, through the supermag-api package; SML and SMU. Needs a registered SuperMAG user name
              (supermag.jhuapl.edu): the SUPERMAG_USER environment variable, or 'supermag_user' in config.json. Requested in
              pieces of at most 3 days (a larger request returns nothing); a refused request is split in two and tried again.
@@ -147,11 +145,11 @@ class DataDownloader:
 		file_prefix = f'omni_hro2_1min_{month:%Y%m}'
 		cached_files = sorted(omni_cache.glob(f'{file_prefix}*.cdf'))
 
-		# The newest version SPDF lists for the month (if the listing cannot be read, a cached copy is used)
+		# The newest version SPDF lists for the month
 		try:
 			folder_listing = download(f'{self.omni_url}/{month.year}/', timeout=60).decode('utf-8', errors='replace')
 			listed_files = sorted({token for token in folder_listing.split('"') if token.startswith(file_prefix) and token.endswith('.cdf')})
-		except Exception as error:																# noqa: BLE001
+		except Exception as error:
 			if cached_files:
 				self._say(f'Could not list OMNI {month:%Y-%m} at SPDF ({error}); using the cached {cached_files[-1].name}')
 				return cached_files[-1]
@@ -205,7 +203,7 @@ class DataDownloader:
 
 	def _supermag_request(self, start_time: pd.Timestamp, end_time: pd.Timestamp) -> Optional[pd.DataFrame]:
 		'''
-		One request to the SuperMAG web service, split in two and tried again if it is refused (down to 6-hour pieces).
+		One request to the SuperMAG web service, split in two and tried again if it is refused.
 
 		Args:
 			start_time, end_time (pd.Timestamp): the span (at most supermag_request_days long)
@@ -219,7 +217,7 @@ class DataDownloader:
 		start_fields = [start_time.year, start_time.month, start_time.day, start_time.hour, start_time.minute, 0]
 		try:
 			status, records = SuperMAGGetIndices(self.supermag_user, start_fields, span_seconds, 'indicesall', FORMAT='list')
-		except Exception as error:																# noqa: BLE001
+		except Exception as error:
 			self._say(f'SuperMAG request failed ({error})')
 			status, records = 0, []
 

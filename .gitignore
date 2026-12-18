@@ -23,3 +23,6 @@ examples/example_maps.png
 
 # Private settings (e.g. SUPERMAG_USER), read by the notebook
 .env
+
+# Local training data (AMPERE stores, prepared files, trained models and results); see training/README.md
+training_data/

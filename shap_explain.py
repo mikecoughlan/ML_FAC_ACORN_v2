@@ -1,12 +1,12 @@
 """
-explain.py
-==========
+shap_explain.py
+===============
 
 SHAP explanations of ACORN predictions: how much each input parameter, at each step of its 6-hour window, raised or
 lowered the predicted mean |j| over an area of the map. Needs the shap package (pip install shap).
 
-	from inference import ACORNEnsemble
-	from explain import ShapExplainer
+	from ensemble_prediction import ACORNEnsemble
+	from shap_explain import ShapExplainer
 
 	acorn = ACORNEnsemble('op')
 	explainer = ShapExplainer(acorn)
@@ -53,10 +53,10 @@ from model_classes import run_members
 NUMBER_OF_MLAT_ROWS, NUMBER_OF_MLT_COLUMNS = 50, 24
 HIGHEST_MLAT, LOWEST_MLAT = 90.0, 40.0								# grid edges: row 0 covers 89-90 deg, row 49 covers 40-41 deg
 BOOKKEEPING_CHANNELS = ['missing mask', 'time before t']			# the two channels added to the input parameters
-SLOW_PARAMETERS = ['sin_month', 'cos_month', 'F107']				# constant through a window
+SLOW_PARAMETERS = ['sin_month', 'cos_month', 'sin_day_of_year', 'cos_day_of_year', 'F107']				# constant through a window
 LABELS = {'Vx': '$V_x$', 'BX_GSE': '$B_x$', 'BY_GSM': '$B_y$', 'BZ_GSM': '$B_z$', 'proton_density': r'$\rho_{sw}$',
-		  'sin_month': 'sin(month)', 'cos_month': 'cos(month)', 'F107': 'F10.7', 'SML': 'SML', 'SMU': 'SMU',
-		  'SYM_H': 'SYM-H', 'ASY_H': 'ASY-H'}
+		  'sin_month': 'sin(month)', 'cos_month': 'cos(month)', 'sin_day_of_year': 'sin(day of year)', 'cos_day_of_year': 'cos(day of year)',
+		  'F107': 'F10.7', 'SML': 'SML', 'SMU': 'SMU', 'SYM_H': 'SYM-H', 'ASY_H': 'ASY-H', 'PCN': 'PCN', 'PCS': 'PCS'}
 
 # The 12 regions: three latitude rings x four MLT sectors
 REGIONS = [{'label': f'{ring} {sector}', 'mlat_range': mlat_range, 'mlt_range': mlt_range}
@@ -244,7 +244,7 @@ class ShapExplainer:
 		self.background = np.asarray(background, np.float32)
 		self.number_of_samples = number_of_samples
 		self.random_seed = random_seed
-		self.input_names = list(acorn.input_params) + BOOKKEEPING_CHANNELS
+		self.input_names = list(acorn.input_preparer.channel_names)
 		self.minutes_before_t = np.round(acorn.input_preparer.time_before_t_channel * acorn.input_preparer.time_history).astype(int)
 
 	def explain_inputs(self, network_inputs: np.ndarray, unscaled_window: np.ndarray, time, area: str = 'overall',
@@ -289,7 +289,7 @@ class ShapExplainer:
 
 		Args:
 			parameter_data (pd.DataFrame): the input parameters on a continuous 1-minute grid with the 6 hours before `time`
-				(InputPreparer.load_parameters, or realtime.LiveData.live_parameters)
+				(InputPreparer.load_parameters, or realtime_inputs.LiveData.live_parameters)
 			time: the predicted time
 			area, mlat_range, mlt_range, label: the area (see area_cells)
 
@@ -324,6 +324,63 @@ class ShapExplainer:
 				explanations.append(self.explain(parameter_data, time, area=area))
 		return explanations
 
+	def explain_times(self, parameter_data: pd.DataFrame, times, areas: Sequence, progress: bool = True) -> dict:
+		'''
+		Explains the predictions at several times (a time range) over several areas. Each time and area takes one to two
+		minutes on a laptop CPU, so space the times out (e.g. every 30 minutes) for long ranges.
+
+		Args:
+			parameter_data (pd.DataFrame): the input parameters on a continuous 1-minute grid with the 6 hours before the first time
+			times: the predicted times (anything pandas reads as times)
+			areas (list): as explain_areas
+			progress (bool): print each time as it is done (default True)
+
+		Returns:
+			dict: {area label: list of Explanation, one per time, in time order}
+		'''
+		times = pd.DatetimeIndex(pd.to_datetime(times)).sort_values()
+		explanations_by_area = {}
+		for position, time in enumerate(times):
+			if progress:
+				print(f'SHAP {position + 1}/{len(times)}: {time:%Y-%m-%d %H:%M}', flush=True)
+			for explanation in self.explain_areas(parameter_data, time, areas):
+				explanations_by_area.setdefault(explanation.label, []).append(explanation)
+		return explanations_by_area
+
 	def explain_regions(self, parameter_data: pd.DataFrame, time) -> list:
 		'''Explains the prediction at one time over all 12 regions (one to two minutes each on a laptop CPU). Returns a list of Explanation.'''
 		return self.explain_areas(parameter_data, time, [region['label'] for region in REGIONS])
+
+
+def save_explanations(file_path, explanations_by_area: dict):
+	'''
+	Saves SHAP explanations of one or more times to a compressed numpy file.
+
+	For each area, with <area> its label in lower case with underscores (e.g. r1_dusk): <area>_times (ISO strings),
+	<area>_shap_values (time, step, input), <area>_net (time, input), <area>_prediction and <area>_climatology (time,),
+	<area>_rows and <area>_columns. Shared: input_names, minutes_before_t, area_labels.
+
+	Args:
+		file_path (str or Path): the .npz file
+		explanations_by_area (dict): {area label: list of Explanation} (from explain_times), or {label: one Explanation}
+
+	Returns:
+		Path: the file written
+	'''
+	from pathlib import Path
+	arrays = {}
+	for label, explanations in explanations_by_area.items():
+		explanations = explanations if isinstance(explanations, (list, tuple)) else [explanations]
+		key = ''.join(character if character.isalnum() else '_' for character in label).strip('_').lower()
+		arrays[f'{key}_times'] = np.array([explanation.time.isoformat() for explanation in explanations])
+		arrays[f'{key}_shap_values'] = np.stack([explanation.shap_values for explanation in explanations]).astype(np.float32)
+		arrays[f'{key}_net'] = np.stack([explanation.net for explanation in explanations]).astype(np.float32)
+		arrays[f'{key}_prediction'] = np.array([explanation.prediction for explanation in explanations])
+		arrays[f'{key}_climatology'] = np.array([explanation.climatology for explanation in explanations])
+		arrays[f'{key}_rows'], arrays[f'{key}_columns'] = np.array(explanations[0].rows), np.array(explanations[0].columns)
+		first_explanation = explanations[0]
+	arrays.update(input_names=np.array(first_explanation.input_names), minutes_before_t=first_explanation.minutes_before_t,
+				  area_labels=np.array(list(explanations_by_area)))
+	file_path = Path(file_path)
+	np.savez_compressed(file_path, **arrays)
+	return file_path

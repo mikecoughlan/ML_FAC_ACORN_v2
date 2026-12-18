@@ -4,10 +4,10 @@ plotting.py
 
 Polar maps, videos and the real-time figure of ACORN predictions.
 
-	from inference import ACORNEnsemble
+	from ensemble_prediction import ACORNEnsemble
 	from plotting import plot_time, plot_all, make_video
 
-	result = ACORNEnsemble('sci').predict(start='2023-05-06 00:00', end='2023-05-06 12:00', freq='10min')
+	result = ACORNEnsemble('sci').predict(start='2023-05-06 00:00', end='2023-05-06 12:00', frequency_minutes=10)
 	plot_time(result, 0, 'first.png')                 # one figure: ensemble mean and spread
 	plot_all(result, 'plots/')                        # one PNG per time
 	make_video(result, 'storm.mp4', fps=10)           # an animation through the times (.mp4 or .gif)
@@ -274,7 +274,7 @@ def realtime_figure(live, model_colour: str = '#a6611a'):
 	with a 'now' line for live runs.
 
 	Args:
-		live (realtime.LivePrediction): from LiveData.predict_latest
+		live (realtime_inputs.LivePrediction): from LiveData.predict_latest
 		model_colour (str): colour of the integrated current (default '#a6611a', the Op model's colour)
 
 	Returns:
@@ -315,7 +315,7 @@ def realtime_figure(live, model_colour: str = '#a6611a'):
 
 
 # =====================================================================================================================
-# SHAP figures (explain.py)
+# SHAP figures (shap_explain.py)
 # =====================================================================================================================
 
 def outline_area(ax, rows, columns, colour: str = 'limegreen') -> None:
@@ -347,13 +347,13 @@ def shap_figure(explanations, mean_map: Optional[np.ndarray] = None):
 	map, one colour scale for all areas). The parameters are in the same order in every column.
 
 	Args:
-		explanations (list of explain.Explanation, or one): the areas, all for the same time
+		explanations (list of shap_explain.Explanation, or one): the areas, all for the same time
 		mean_map (np.ndarray, optional): (50, 24) the ensemble mean at that time, for the area maps
 
 	Returns:
 		matplotlib.figure.Figure
 	'''
-	from explain import LABELS
+	from shap_explain import LABELS
 
 	explanations = list(explanations) if isinstance(explanations, (list, tuple)) else [explanations]
 	parameter_columns = explanations[0].parameter_columns()
@@ -421,13 +421,13 @@ def lag_profile_figure(explanations, number_of_parameters: int = 3):
 	parameters with the largest net effect. The month terms and F10.7 are constant through a window and are not shown.
 
 	Args:
-		explanations (list of explain.Explanation, or one): the areas, all for the same time
+		explanations (list of shap_explain.Explanation, or one): the areas, all for the same time
 		number_of_parameters (int): parameters shown for each area (default 3)
 
 	Returns:
 		matplotlib.figure.Figure
 	'''
-	from explain import LABELS, SLOW_PARAMETERS
+	from shap_explain import LABELS, SLOW_PARAMETERS
 
 	explanations = list(explanations) if isinstance(explanations, (list, tuple)) else [explanations]
 	minutes = -explanations[0].minutes_before_t
@@ -458,13 +458,13 @@ def region_shap_figure(region_explanations, columns_per_row: int = 4):
 	One polar panel per input parameter: its net SHAP in each of the 12 regions (each panel with its own colour scale).
 
 	Args:
-		region_explanations (list of explain.Explanation): from ShapExplainer.explain_regions
+		region_explanations (list of shap_explain.Explanation): from ShapExplainer.explain_regions
 		columns_per_row (int): panels per row (default 4)
 
 	Returns:
 		matplotlib.figure.Figure
 	'''
-	from explain import LABELS
+	from shap_explain import LABELS
 
 	parameter_columns = region_explanations[0].parameter_columns()
 	number_of_rows = int(np.ceil(len(parameter_columns) / columns_per_row))
@@ -482,4 +482,90 @@ def region_shap_figure(region_explanations, columns_per_row: int = 4):
 		ax.set_visible(False)
 	figure.suptitle(f'Net SHAP (nA/m$^2$) by region and input parameter, {region_explanations[0].time:%Y-%m-%d %H:%M} UT', fontsize=13)
 	figure.tight_layout()
+	return figure
+
+
+def shap_time_series_figure(explanations_by_area: dict, number_of_parameters: int = 5):
+	'''
+	SHAP through a time range, one row per area: the net effect of the input parameters with the largest effects over the
+	range (lines), and prediction - climatology (dashed), which the effects of all inputs add up to approximately.
+
+	Args:
+		explanations_by_area (dict): {area label: list of shap_explain.Explanation in time order} (ShapExplainer.explain_times)
+		number_of_parameters (int): parameters drawn in each row, the largest by their summed |net effect| (default 5)
+
+	Returns:
+		matplotlib.figure.Figure
+	'''
+	from shap_explain import LABELS
+
+	labels = list(explanations_by_area)
+	figure, axes = plt.subplots(len(labels), 1, figsize=(12, 3.4 * len(labels) + 0.8), sharex=True, squeeze=False)
+	for ax, label in zip(axes[:, 0], labels):
+		explanations = explanations_by_area[label]
+		times = [explanation.time for explanation in explanations]
+		parameter_columns = explanations[0].parameter_columns()
+		net_effects = 1e3 * np.array([explanation.net[parameter_columns] for explanation in explanations])			# (time, parameter), nA/m^2
+		largest = np.argsort(-np.abs(net_effects).sum(0))[:number_of_parameters]
+		for colour_index, index in enumerate(largest):
+			name = explanations[0].input_names[parameter_columns[index]]
+			ax.plot(times, net_effects[:, index], lw=1.8, marker='o', ms=3, color=plt.cm.tab10(colour_index), label=LABELS.get(name, name))
+		departure = 1e3 * np.array([explanation.prediction - explanation.climatology for explanation in explanations])
+		ax.plot(times, departure, color='k', ls='--', lw=1.4, label='prediction - climatology')
+		ax.axhline(0, color='grey', lw=0.7)
+		ax.set_ylabel('Net SHAP (nA/m$^2$)')
+		ax.set_title(label, fontsize=13, fontweight='bold', loc='left')
+		ax.legend(loc='upper left', bbox_to_anchor=(1.01, 1.0), fontsize=9, frameon=False)			# beside the panel, clear of the lines
+		for side in ('top', 'right'):
+			ax.spines[side].set_visible(False)
+	axes[-1, 0].set_xlabel('UT')
+	figure.suptitle('What drives the predictions through the period: net SHAP of the largest input parameters\n'
+					'(mean |j| over each area, against the training climatology; positive raises |j|)', fontsize=13)
+	figure.tight_layout()
+	return figure
+
+
+MODEL_COLOURS = {'sci': '#2f7c4f', 'op': '#a6611a'}											# each model's colour in every figure
+
+
+def model_comparison_figure(predictions_by_model: dict):
+	'''
+	Two or more models over the same period, side by side: each model's ensemble mean at the last predicted time (one shared
+	colour scale), and the integrated |j| of every model through the period (the mean of the members' totals, with their
+	5-95 % range).
+
+	Args:
+		predictions_by_model (dict): {model name: realtime_inputs.LivePrediction}, all for the same times
+
+	Returns:
+		matplotlib.figure.Figure
+	'''
+	model_names = list(predictions_by_model)
+	last_maps = [predictions_by_model[name].result.mean[-1] for name in model_names]
+	mean_limit = max(nice_limit(last_map) for last_map in last_maps)								# one scale, so the maps compare directly
+	figure = plt.figure(figsize=(6 * len(model_names) + 1, 10))
+	layout = figure.add_gridspec(2, len(model_names), height_ratios=[1.25, 1], hspace=0.3, wspace=0.25)
+
+	for column, (name, last_map) in enumerate(zip(model_names, last_maps)):
+		ax = figure.add_subplot(layout[0, column], projection='polar')
+		mesh = polar_panel(ax, last_map, 'bwr', -mean_limit, mean_limit, f'ACORN {name.capitalize()}: ensemble mean')
+		figure.colorbar(mesh, ax=ax, shrink=0.7, pad=0.1, label='current density (µA/m²), + upward', extend='both')
+
+	ax = figure.add_subplot(layout[1, :])
+	for name in model_names:
+		prediction = predictions_by_model[name]
+		colour = MODEL_COLOURS.get(name, 'k')
+		low, high = np.percentile(prediction.integrated_current, [5, 95], axis=1)
+		ax.fill_between(prediction.result.times, low, high, color=colour, alpha=0.2, lw=0)
+		ax.plot(prediction.result.times, prediction.integrated_current.mean(1), color=colour, lw=2,
+				label=f'ACORN {name.capitalize()} (mean of members; band: 5-95 %)')
+	ax.set_ylabel('Integrated |j| (MA)')
+	ax.set_xlabel('UT')
+	ax.legend(loc='upper left', frameon=False)
+	for side in ('top', 'right'):
+		ax.spines[side].set_visible(False)
+
+	last_time = predictions_by_model[model_names[0]].result.times[-1]
+	figure.suptitle(f"ACORN {' and '.join(name.capitalize() for name in model_names)} v2, {last_time:%Y-%m-%d %H:%M} UT",
+					fontsize=15, fontweight='bold', y=0.97)
 	return figure

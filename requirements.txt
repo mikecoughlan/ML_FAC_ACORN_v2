@@ -1,4 +1,4 @@
-# ACORN v2 -- Python packages needed to run the models (Python 3.10 or newer).
+# ACORN v2 -- all the Python packages (Python 3.10 or newer).
 #
 #   python -m venv acorn-env
 #   source acorn-env/bin/activate          (Windows: acorn-env\Scripts\activate)
@@ -7,20 +7,30 @@
 # torch: the default pip wheel runs on the CPU (and on Apple-silicon GPUs with --device mps). For an NVIDIA GPU,
 # install the CUDA build first, following https://pytorch.org/get-started/locally/, then the rest of this file.
 
+# running the models
 numpy>=1.24
 pandas>=2.0
-pyarrow>=12.0        # reads the .feather driver files
+pyarrow>=12.0         # reads and writes the .feather parameter files
 torch>=2.1
+tqdm>=4.60            # progress bars
 
-tqdm>=4.60           # progress bars
-
-# plots and videos (run_acorn.py --plot / --video, plotting.py, examples/)
+# plots and videos (run_acorn.py --plot / --video, plotting.py, examples/, training figures)
 matplotlib>=3.7
-imageio-ffmpeg>=0.4  # supplies ffmpeg for .mp4 videos (without it, videos are written as .gif)
+imageio-ffmpeg>=0.4   # supplies ffmpeg for .mp4 videos (without it, videos are written as .gif)
 
-# downloading the input parameters instead of using data/ (source='api', downloads.py)
-cdflib>=1.0          # reads the OMNI CDF files from NASA SPDF
-supermag-api>=0.0.6  # the SuperMAG web service (Sci model; needs a registered SuperMAG user name)
+# downloading the input parameters (source='api', data_downloads.py, training/prepare_parameters.py)
+cdflib>=1.0           # reads the OMNI CDF files from NASA SPDF
+supermag-api>=0.0.6   # the SuperMAG web service (Sci model; needs a registered SuperMAG user name)
 
-# SHAP explanations (explain.py, acorn_realtime.ipynb)
+# SHAP explanations (shap_explain.py, acorn_realtime.ipynb, training/test_set_shap.py)
 shap>=0.44
+
+# training and evaluation (training/)
+netCDF4>=1.6          # reads the AMPERE netCDF files (training/ampere_archive.py)
+scikit-learn>=1.2     # the month split (data_prep.make_month_split)
+scipy>=1.10           # evaluation statistics and figures
+geospacepy            # integrated current of other models on their own grids (MAGE comparison)
+
+# notebook and tests
+jupyter
+pytest>=7.0

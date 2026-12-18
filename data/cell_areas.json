@@ -1,7 +1,7 @@
 {
  "_comment": [
   "Area (m^2) of the grid cells in each MLAT row (row 0 = 89 deg ... row 49 = 40 deg); every MLT cell in a row has the same area.",
-  "From geospacepy.spherical_geometry.grid_surface_integral, exactly as the published evaluation computed the integrated current.",
+  "From geospacepy.spherical_geometry.grid_surface_integral.",
   "Integrated current (A) = sum over cells of |j| (A/m^2) x area; with |j| in uA/m^2 the sum x 1e-6 is in A."
  ],
  "row_area_m2": [
