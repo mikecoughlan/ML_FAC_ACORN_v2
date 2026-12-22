@@ -301,7 +301,7 @@ def realtime_figure(live, model_colour: str = '#a6611a'):
 	if now is not None:
 		ax.axvline(now, color='k', ls='--', lw=1)
 		ax.text(now, ax.get_ylim()[1], ' now', va='top', fontsize=11)
-	ax.set_ylabel('Integrated |j| (MA)')
+	ax.set_ylabel('Integrated |FAC| (MA)')
 	ax.set_xlabel('UT')
 	ax.legend(loc='upper left', frameon=False)
 	for side in ('top', 'right'):
